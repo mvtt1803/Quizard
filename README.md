@@ -21,6 +21,8 @@ npm run desktop:build
 
 Installer được tạo trong `src-tauri/target/release/bundle/nsis/`. Quizard không đóng gói Ollama, LM Studio hoặc bất kỳ model nào; thiếu máy chủ AI không ảnh hưởng thư viện, nhập đề thủ công, làm bài hay lưu tiến độ.
 
+Tại thư mục gốc repo có shortcut `Quizard-Setup.lnk` tới installer và `Uninstall-Quizard.bat` để mở trình gỡ cài đặt do NSIS tạo sau khi cài app. Có thể gỡ app bình thường qua **Settings → Apps → Installed apps**; shortcut setup chỉ dùng trên máy có bản repo/build ở đúng vị trí.
+
 ## Kiểm tra và build
 
 ```sh
