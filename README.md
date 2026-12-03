@@ -35,11 +35,13 @@ npm run build
 
 ## Nhà cung cấp AI
 
-Trong khu vực AI có đúng ba lựa chọn:
+Trong khu vực AI có năm lựa chọn:
 
 - **Ollama** (`http://localhost:11434/v1`) và **LM Studio** (`http://localhost:1234/v1`) chạy cục bộ. Bấm **Kiểm tra kết nối** để liệt kê model đang có; Quizard không tự cài hay tải model. Cài riêng tại `ollama.com/download` hoặc `lmstudio.ai/download`.
 - **Gemini** dùng Gemini API qua Internet, cần API Key tạo từ [Google AI Studio](https://aistudio.google.com/app/apikey).
+- **OpenAI** dùng OpenAI API qua Internet, cần API Key tạo từ [OpenAI Platform](https://platform.openai.com/api-keys). Quizard kiểm tra các model tài khoản có thể sử dụng.
+- **Claude (Anthropic)** dùng Anthropic API qua Internet, cần API Key tạo từ [Anthropic Console](https://console.anthropic.com/settings/keys). Quizard kiểm tra các model tài khoản có thể sử dụng.
 
 Chọn model có sẵn, sau đó tách văn bản hoặc tệp `.txt` / `.docx` / `.pdf`. Văn bản dài được xử lý tuần tự thành cụm khoảng 6.000 ký tự rồi mở trong màn hình xem trước. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị.
 
-**Lưu ý riêng tư:** Ollama và LM Studio xử lý nội dung trên máy bạn. Khi chọn Gemini, nội dung đề được gửi đến Google để xử lý; không dùng Gemini cho tài liệu bạn không muốn chia sẻ với dịch vụ bên ngoài. Nếu không cấu hình hoặc kết nối AI, các tính năng lõi của Quizard vẫn hoạt động. Bản desktop giới hạn Ollama/LM Studio vào loopback và chỉ cho phép kết nối Gemini tới `generativelanguage.googleapis.com`.
+**Lưu ý riêng tư:** Ollama và LM Studio xử lý nội dung trên máy bạn. Khi chọn Gemini, OpenAI hoặc Claude, nội dung đề được gửi đến nhà cung cấp tương ứng; không dùng các dịch vụ này cho tài liệu bạn không muốn chia sẻ ra ngoài. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị. Nếu không cấu hình hoặc kết nối AI, các tính năng lõi của Quizard vẫn hoạt động. Bản desktop giới hạn Ollama/LM Studio vào loopback và chỉ cho phép kết nối tới `generativelanguage.googleapis.com`, `api.openai.com` và `api.anthropic.com`.

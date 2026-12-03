@@ -64,7 +64,7 @@
     screen = 'quiz'
   }
 
-  async function saveDraft(title: string, questions: Question[], startNow: boolean) {
+  async function saveDraft(title: string, questions: Question[], startNow: boolean, shuffleQuestions: boolean, shuffleOptions: boolean) {
     const quizSet: QuizSet = {
       id: crypto.randomUUID(),
       title,
@@ -73,7 +73,7 @@
     }
     quizSets = [...quizSets, quizSet]
     await persistSets()
-    if (startNow) startQuiz(quizSet, false, false, false)
+    if (startNow) startQuiz(quizSet, false, shuffleQuestions, shuffleOptions)
     else screen = 'home'
   }
 

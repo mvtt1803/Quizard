@@ -43,6 +43,10 @@ const ANSWER_HEADER_PREFIX = /^\s*(?:(?:bảng|table)\s+)?(?:đáp\s*án|answer\
 const ANSWER_HEADER_ONLY = /^\s*(?:(?:bảng|table)\s+)?(?:đáp\s*án|answer\s*key)(?:\s+(?:trắc\s*nghiệm|các\s*câu hỏi))?\s*:?\s*$/i
 const ANSWER_ENTRY = /(?:^|[\s,;|])(?:câu\s*)?(\d+)\s*[:.)-]?\s*([A-F])(?=$|[\s,;|])/gi
 
+export function stripQuestionNumbering(prompt: string): string {
+  return prompt.trim().replace(/^(?:(?:câu|question)\s*)?\d+\s*[:.)]\s*/i, '')
+}
+
 function isEnabled(value: string | null, ignored: string[] = []): boolean {
   return value === null || !ignored.includes(value.toLowerCase())
 }

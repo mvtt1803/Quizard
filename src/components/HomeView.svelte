@@ -1,6 +1,6 @@
 <script lang="ts">
   import { AI_SETTINGS_KEY, defaultModelForPreset, detectAiModels, extractQuestionsWithAi, loadAiSettings, splitTextIntoChunks, type AiPreset, type AiSettings } from '../lib/aiClient'
-  import { extractDocxText, parseDocxFile, parseRawText } from '../lib/parser'
+  import { extractDocxText } from '../lib/parser'
   import type { Question, QuizSet } from '../types'
 
   type Props = {
@@ -13,8 +13,6 @@
   }
   let { quizSets, onPreview, onStart, onDelete, onExport, onRestore }: Props = $props()
 
-  let pasteOpen = $state(false)
-  let pastedText = $state('')
   let shuffleQuestions = $state(false)
   let shuffleOptions = $state(false)
   let busy = $state(false)
@@ -23,7 +21,6 @@
   let aiProgress = $state('')
   let aiChunkIndex = $state(0)
   let aiChunkCount = $state(0)
-  let separateAnswerKey = $state('')
   let aiConnectionStatus = $state<'not-detected' | 'checking' | 'connected'>('not-detected')
   let aiConnectionMessage = $state('Chưa kiểm tra nhà cung cấp AI.')
   let availableAiModels = $state<string[]>([])
@@ -62,15 +59,23 @@
         if (!models.includes(aiSettings.model)) aiSettings.model = models[0]
         aiConnectionMessage = aiSettings.preset === 'gemini'
           ? `Đã kết nối Gemini, tìm thấy ${models.length} model có thể tạo nội dung.`
-          : `Đã kết nối, tìm thấy ${models.length} model có sẵn. Quizard không tự tải model.`
+          : aiSettings.preset === 'openai'
+            ? `Đã kết nối OpenAI, tìm thấy ${models.length} model có sẵn.`
+            : aiSettings.preset === 'claude'
+              ? `Đã kết nối Claude, tìm thấy ${models.length} model có sẵn.`
+              : `Đã kết nối, tìm thấy ${models.length} model có sẵn. Quizard không tự tải model.`
       } else {
         aiConnectionMessage = aiSettings.preset === 'gemini'
           ? 'Kết nối thành công nhưng không tìm thấy model Gemini hỗ trợ tạo nội dung.'
-          : 'Đã kết nối máy chủ nhưng chưa tìm thấy model. Hãy nạp hoặc tải model trong Ollama/LM Studio trước.'
+          : aiSettings.preset === 'openai'
+            ? 'Kết nối thành công nhưng tài khoản OpenAI chưa trả về model nào.'
+            : aiSettings.preset === 'claude'
+              ? 'Kết nối thành công nhưng tài khoản Anthropic chưa trả về model nào.'
+              : 'Đã kết nối máy chủ nhưng chưa tìm thấy model. Hãy nạp hoặc tải model trong Ollama/LM Studio trước.'
       }
     } catch (cause) {
       aiConnectionStatus = 'not-detected'
-      const providerName = aiSettings.preset === 'gemini' ? 'Gemini' : 'máy chủ AI cục bộ'
+      const providerName = aiSettings.preset === 'gemini' ? 'Gemini' : aiSettings.preset === 'openai' ? 'OpenAI' : aiSettings.preset === 'claude' ? 'Claude' : 'máy chủ AI cục bộ'
       aiConnectionMessage = cause instanceof Error ? `Chưa kết nối được ${providerName}. ${cause.message}` : `Chưa kết nối được ${providerName}.`
     }
   }
@@ -135,50 +140,6 @@
     }
   }
 
-  async function parseFile(event: Event) {
-    const input = event.currentTarget as HTMLInputElement
-    const file = input.files?.[0]
-    if (!file) return
-    busy = true
-    aiChunkCount = 0
-    error = ''
-    try {
-      const lowerName = file.name.toLowerCase()
-      let questions: Question[]
-      if (lowerName.endsWith('.pdf')) {
-        const { extractPdfText } = await import('../lib/pdfParser')
-        const extracted = await extractPdfText(file)
-        questions = parseRawText(extracted.text, separateAnswerKey, extracted.boldLineNumbers)
-      } else if (lowerName.endsWith('.docx')) {
-        questions = await parseDocxFile(file, separateAnswerKey)
-      } else {
-        questions = parseRawText(await file.text(), separateAnswerKey)
-      }
-      if (!questions.length) {
-        throw new Error(lowerName.endsWith('.pdf')
-          ? 'Không tìm thấy câu hỏi. Nếu đây là PDF scan, hãy dùng bản có OCR/lớp văn bản rồi thử lại.'
-          : 'Không tìm thấy câu hỏi nào. Hãy kiểm tra định dạng tệp hoặc dùng tính năng tách đề bằng AI.')
-      }
-      onPreview(questions, file.name.replace(/\.(docx|txt|pdf)$/i, ''))
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Không thể đọc tệp.'
-    } finally {
-      busy = false
-      input.value = ''
-    }
-  }
-
-  function parsePastedText() {
-    error = ''
-    try {
-      const questions = parseRawText(pastedText, separateAnswerKey)
-      if (!questions.length) throw new Error('Chưa tìm thấy câu hỏi. Hãy thêm nội dung đề.')
-      onPreview(questions, 'Bộ đề mới')
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Không thể tách văn bản.'
-    }
-  }
-
   function restoreFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement
     const file = input.files?.[0]
@@ -215,31 +176,34 @@
         <h2 id="import-title">Tạo bộ đề mới</h2>
       </div>
     </div>
-    <label class="upload-box">
-      <span class="upload-icon" aria-hidden="true">↑</span>
-      <span><strong>{busy ? aiProgress || 'Đang đọc đề…' : 'Chọn tệp đề'}</strong><small>DOCX, PDF hoặc TXT · xử lý ngay trên trình duyệt</small></span>
-      <input type="file" accept=".docx,.txt,.pdf,text/plain,application/pdf" onchange={parseFile} disabled={busy} />
-    </label>
-    <div class="inline-actions">
-      <button class="outline secondary" type="button" onclick={() => (pasteOpen = !pasteOpen)}>
-        {pasteOpen ? 'Đóng khung dán' : 'Dán văn bản'}
-      </button>
-      <label class="button-label outline secondary">
-        Nhập JSON
-        <input type="file" accept=".json,application/json" onchange={restoreFile} />
+    <div class="import-actions">
+      <label class="upload-box ai-primary-upload" class:unavailable={!aiReady || busy}>
+        <span class="upload-icon" aria-hidden="true">✦</span>
+        <span>
+          <strong>{busy ? aiProgress || 'Đang tách đề bằng AI…' : 'Tách tệp bằng AI'}</strong>
+          <small>DOCX, PDF hoặc TXT · cần cấu hình và kết nối AI</small>
+          {#if !aiReady}
+            <small class="upload-hint">Cấu hình AI và chọn “Kiểm tra kết nối” bên dưới để bắt đầu.</small>
+          {/if}
+        </span>
+        <input type="file" accept=".docx,.txt,.pdf,text/plain,application/pdf" onchange={parseFileWithAi} disabled={busy || !aiReady} />
       </label>
       <label class="button-label outline secondary">
-        Tách tệp bằng AI
-        <input type="file" accept=".docx,.txt,.pdf,text/plain,application/pdf" onchange={parseFileWithAi} disabled={busy || !aiReady} />
+        Nhập bản sao lưu JSON
+        <input type="file" accept=".json,application/json" onchange={restoreFile} />
       </label>
     </div>
     <div class="ai-connection" role="status" aria-live="polite">
       <div>
-        <strong>{aiConnectionStatus === 'checking' ? 'Đang kiểm tra kết nối…' : aiConnectionStatus === 'connected' ? 'Đã kết nối nhà cung cấp AI' : aiSettings.preset === 'gemini' ? 'Gemini chưa được kết nối' : 'Chưa phát hiện máy chủ AI cục bộ'}</strong>
+        <strong>{aiConnectionStatus === 'checking' ? 'Đang kiểm tra kết nối…' : aiConnectionStatus === 'connected' ? 'Đã kết nối nhà cung cấp AI' : aiSettings.preset === 'gemini' ? 'Gemini chưa được kết nối' : aiSettings.preset === 'openai' ? 'OpenAI chưa được kết nối' : aiSettings.preset === 'claude' ? 'Claude chưa được kết nối' : 'Chưa phát hiện máy chủ AI cục bộ'}</strong>
         <p>{aiConnectionMessage}</p>
         {#if aiConnectionStatus !== 'connected'}
           {#if aiSettings.preset === 'gemini'}
             <small>Gemini cần API Key và Internet. Tạo API Key tại <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>. Nội dung đề sẽ được gửi đến Google để xử lý.</small>
+          {:else if aiSettings.preset === 'openai'}
+            <small>OpenAI cần API Key và Internet. Tạo khóa tại <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">OpenAI Platform</a>. Nội dung đề sẽ được gửi đến OpenAI; API Key lưu trong localStorage trên thiết bị này.</small>
+          {:else if aiSettings.preset === 'claude'}
+            <small>Claude cần API Key và Internet. Tạo khóa tại <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic Console</a>. Nội dung đề sẽ được gửi đến Anthropic; API Key lưu trong localStorage trên thiết bị này.</small>
           {:else}
             <small>Quizard không kèm Ollama, LM Studio hay model. Cài riêng nếu cần: <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a> · <a href="https://lmstudio.ai/download" target="_blank" rel="noreferrer">LM Studio</a>. Các tính năng khác vẫn hoạt động bình thường.</small>
           {/if}
@@ -257,6 +221,8 @@
             <option value="ollama">Ollama (Local)</option>
             <option value="lm-studio">LM Studio (Local)</option>
             <option value="gemini">Gemini</option>
+            <option value="openai">OpenAI</option>
+            <option value="claude">Claude (Anthropic)</option>
           </select>
         </label>
         <label for="ai-model">Model
@@ -267,12 +233,16 @@
             {/each}
           </datalist>
         </label>
-        <label for="ai-api-key">API Key <small>{aiSettings.preset === 'gemini' ? '(bắt buộc)' : '(tùy chọn, tùy cấu hình local)'}</small>
-          <input id="ai-api-key" type="password" autocomplete="off" bind:value={aiSettings.apiKey} oninput={markAiSettingsChanged} placeholder={aiSettings.preset === 'gemini' ? 'Nhập API Key từ Google AI Studio' : 'Để trống nếu máy chủ local không yêu cầu'} />
+        <label for="ai-api-key">API Key <small>{aiSettings.preset === 'gemini' || aiSettings.preset === 'openai' || aiSettings.preset === 'claude' ? '(bắt buộc)' : '(tùy chọn, tùy cấu hình local)'}</small>
+          <input id="ai-api-key" type="password" autocomplete="off" bind:value={aiSettings.apiKey} oninput={markAiSettingsChanged} placeholder={aiSettings.preset === 'gemini' ? 'Nhập API Key từ Google AI Studio' : aiSettings.preset === 'openai' ? 'Nhập API Key từ OpenAI Platform' : aiSettings.preset === 'claude' ? 'Nhập API Key từ Anthropic Console' : 'Để trống nếu máy chủ local không yêu cầu'} />
         </label>
       </div>
       {#if aiSettings.preset === 'gemini'}
         <small class="muted">Gemini chạy trên dịch vụ Google, cần Internet và API Key. Nội dung đề được gửi đến Google; API Key lưu trong localStorage trên thiết bị này. <a href="https://ai.google.dev/gemini-api/docs" target="_blank" rel="noreferrer">Tìm hiểu Gemini API</a>.</small>
+      {:else if aiSettings.preset === 'openai'}
+        <small class="muted">OpenAI chạy trên dịch vụ OpenAI, cần Internet và API Key. Nội dung đề được gửi đến OpenAI; API Key lưu trong localStorage trên thiết bị này. <a href="https://platform.openai.com/docs" target="_blank" rel="noreferrer">Tìm hiểu OpenAI API</a>.</small>
+      {:else if aiSettings.preset === 'claude'}
+        <small class="muted">Claude chạy trên dịch vụ Anthropic, cần Internet và API Key. Nội dung đề được gửi đến Anthropic; API Key lưu trong localStorage trên thiết bị này. <a href="https://docs.anthropic.com/en/api/getting-started" target="_blank" rel="noreferrer">Tìm hiểu Claude API</a>.</small>
       {:else}
         <small class="muted">Ollama và LM Studio chạy trên máy này; Quizard không gửi đề hoặc API Key ra ngoài. Quizard không tự cài hay tải model. Cấu hình được lưu trong localStorage.</small>
       {/if}
@@ -281,20 +251,6 @@
       <div class="ai-progress" role="status">
         <progress value={aiChunkIndex} max={aiChunkCount} aria-label="Tiến độ xử lý bằng AI"></progress>
         <small>{aiProgress}</small>
-      </div>
-    {/if}
-    {#if pasteOpen}
-      <div class="paste-area">
-        <label for="pasted-quiz">Dán nội dung đề thi</label>
-        <textarea id="pasted-quiz" rows="8" bind:value={pastedText} placeholder="Câu 1: ...&#10;A. ...&#10;B. ...&#10;Đáp án: A"></textarea>
-        <label for="separate-answer-key">Dán bảng đáp án riêng (nếu tách khỏi đề)</label>
-        <input id="separate-answer-key" bind:value={separateAnswerKey} placeholder="Ví dụ: 1A 2C 3D..." />
-        <div class="paste-actions">
-          <button type="button" class="outline secondary" onclick={parsePastedText} disabled={busy}>Tách câu hỏi trên thiết bị</button>
-          <button type="button" onclick={() => parseWithAi(pastedText, 'Bộ đề mới')} disabled={busy || !pastedText.trim() || !aiReady}>
-            {busy ? aiProgress : 'Tách văn bản bằng AI'}
-          </button>
-        </div>
       </div>
     {/if}
     {#if error}<p class="error-message" role="alert">{error}</p>{/if}
@@ -341,5 +297,5 @@
       </div>
     {/if}
   </section>
-  <footer class="privacy-note"><span aria-hidden="true">●</span> Bộ đề và tiến độ lưu trên thiết bị này. Ollama/LM Studio xử lý cục bộ; Gemini gửi nội dung đề đến Google khi bạn chọn nhà cung cấp này.</footer>
+  <footer class="privacy-note"><span aria-hidden="true">●</span> Bộ đề và tiến độ lưu trên thiết bị này. Ollama/LM Studio xử lý cục bộ; Gemini, OpenAI và Claude gửi nội dung đề đến nhà cung cấp tương ứng khi bạn chọn các dịch vụ này.</footer>
 </main>

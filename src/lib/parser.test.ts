@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { cleanAiJsonResponse, parseRawText } from './parser'
+import { cleanAiJsonResponse, parseRawText, stripQuestionNumbering } from './parser'
+
+describe('stripQuestionNumbering', () => {
+  it('removes a source question number and label from the prompt start', () => {
+    expect(stripQuestionNumbering('Câu 55: Sự thay thế này được thực hiện thông qua cách mạng nào?'))
+      .toBe('Sự thay thế này được thực hiện thông qua cách mạng nào?')
+    expect(stripQuestionNumbering('55) What is the answer?')).toBe('What is the answer?')
+  })
+
+  it('preserves numbers that are part of the question itself', () => {
+    expect(stripQuestionNumbering('Năm 1945 có sự kiện nào?')).toBe('Năm 1945 có sự kiện nào?')
+  })
+})
 
 describe('parseRawText', () => {
   it('recognizes a starred correct option', () => {

@@ -44,6 +44,11 @@ describe('parseAiQuestionsResponse', () => {
     })
   })
 
+  it('removes the original question number from AI-extracted prompts', () => {
+    const [question] = parseAiQuestionsResponse('{"questions":[{"prompt":"Câu 55: Sự thay thế này được thực hiện thông qua cách mạng nào?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}')
+    expect(question.prompt).toBe('Sự thay thế này được thực hiện thông qua cách mạng nào?')
+  })
+
   it('rejects malformed question data clearly', () => {
     expect(() => parseAiQuestionsResponse('{"questions":[{"prompt":"Thiếu đáp án"}]}'))
       .toThrow('Câu 1 trong phản hồi AI thiếu nội dung, phương án hoặc đáp án.')
@@ -51,6 +56,38 @@ describe('parseAiQuestionsResponse', () => {
 })
 
 describe('loadAiSettings', () => {
+  it('preserves the OpenAI provider settings', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn().mockReturnValue(JSON.stringify({
+        preset: 'openai',
+        model: 'gpt-4o-mini',
+        apiKey: 'openai-secret',
+      })),
+    })
+
+    expect(loadAiSettings()).toEqual({
+      preset: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: 'openai-secret',
+    })
+  })
+
+  it('preserves the Claude provider settings', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn().mockReturnValue(JSON.stringify({
+        preset: 'claude',
+        model: 'claude-3-5-haiku-latest',
+        apiKey: 'anthropic-secret',
+      })),
+    })
+
+    expect(loadAiSettings()).toEqual({
+      preset: 'claude',
+      model: 'claude-3-5-haiku-latest',
+      apiKey: 'anthropic-secret',
+    })
+  })
+
   it('preserves the LM Studio provider settings', () => {
     vi.stubGlobal('localStorage', {
       getItem: vi.fn().mockReturnValue(JSON.stringify({
@@ -87,6 +124,76 @@ describe('loadAiSettings', () => {
 })
 
 describe('detectAiModels', () => {
+  it('discovers Claude models using Anthropic authentication headers', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      data: [{ id: 'claude-haiku' }, { id: 'claude-sonnet' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const models = await detectAiModels({
+      preset: 'claude',
+      model: 'claude-haiku',
+      apiKey: 'anthropic-secret',
+    })
+
+    expect(models).toEqual(['claude-haiku', 'claude-sonnet'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.anthropic.com/v1/models',
+      expect.objectContaining({
+        headers: {
+          'x-api-key': 'anthropic-secret',
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+      }),
+    )
+  })
+
+  it('requires a Claude API key before making a model request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(detectAiModels({
+      preset: 'claude',
+      model: 'claude-haiku',
+      apiKey: '',
+    })).rejects.toThrow('Claude cần API Key.')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('discovers OpenAI models using the bearer API key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-4.1-mini' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const models = await detectAiModels({
+      preset: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: 'openai-secret',
+    })
+
+    expect(models).toEqual(['gpt-4o-mini', 'gpt-4.1-mini'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/models',
+      expect.objectContaining({ headers: { Authorization: 'Bearer openai-secret' } }),
+    )
+  })
+
+  it('requires an OpenAI API key before making a model request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(detectAiModels({
+      preset: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: '',
+    })).rejects.toThrow('OpenAI cần API Key.')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('discovers local LM Studio models without downloading them', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       data: [{ id: 'mistral-local' }, { id: 'qwen-local' }],
@@ -144,6 +251,81 @@ describe('detectAiModels', () => {
 })
 
 describe('extractQuestionsWithAi', () => {
+  it('uses Anthropic Messages API and parses its text response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      content: [{ type: 'text', text: '{"questions":[{"prompt":"Q?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const questions = await extractQuestionsWithAi('Đề mẫu', {
+      preset: 'claude',
+      model: 'claude-haiku',
+      apiKey: 'anthropic-secret',
+    })
+
+    expect(questions).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.anthropic.com/v1/messages',
+      expect.objectContaining({
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': 'anthropic-secret',
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        body: expect.stringContaining('"max_tokens":8192'),
+      }),
+    )
+  })
+
+  it('requires a Claude API key and does not send a request without one', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(extractQuestionsWithAi('Đề riêng tư', {
+      preset: 'claude',
+      model: 'claude-haiku',
+      apiKey: '',
+    })).rejects.toThrow('Claude cần API Key.')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('uses the OpenAI chat completions endpoint and bearer API key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: '{"questions":[{"prompt":"Q?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}' } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const questions = await extractQuestionsWithAi('Đề mẫu', {
+      preset: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: 'openai-secret',
+    })
+
+    expect(questions).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/chat/completions',
+      expect.objectContaining({
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer openai-secret' },
+        body: expect.stringContaining('"model":"gpt-4o-mini"'),
+      }),
+    )
+  })
+
+  it('requires an OpenAI API key and does not send a request without one', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(extractQuestionsWithAi('Đề riêng tư', {
+      preset: 'openai',
+      model: 'gpt-4o-mini',
+      apiKey: '',
+    })).rejects.toThrow('OpenAI cần API Key.')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('uses the LM Studio OpenAI-compatible endpoint and optional bearer key', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       choices: [{ message: { content: '{"questions":[{"prompt":"Q?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}' } }],

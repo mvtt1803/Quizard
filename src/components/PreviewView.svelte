@@ -4,7 +4,7 @@
   type Props = {
     initialQuestions: Question[]
     initialTitle: string
-    onSave: (title: string, questions: Question[], startNow: boolean) => void
+    onSave: (title: string, questions: Question[], startNow: boolean, shuffleQuestions: boolean, shuffleOptions: boolean) => void
     onCancel: () => void
   }
   let { initialQuestions, initialTitle, onSave, onCancel }: Props = $props()
@@ -12,6 +12,8 @@
   let questions = $state<Question[]>([])
   let title = $state('')
   let errorsOnly = $state(false)
+  let shuffleQuestions = $state(false)
+  let shuffleOptions = $state(false)
   $effect(() => {
     questions = structuredClone($state.snapshot(initialQuestions))
     title = initialTitle
@@ -39,7 +41,7 @@
   }
 
   function save(startNow: boolean) {
-    onSave(title.trim() || 'Bộ đề mới', $state.snapshot(questions), startNow)
+    onSave(title.trim() || 'Bộ đề mới', $state.snapshot(questions), startNow, shuffleQuestions, shuffleOptions)
   }
 </script>
 
@@ -59,12 +61,19 @@
       <span class:error-text={errorCount > 0}>{errorCount} câu cần kiểm tra</span>
       <label class="filter-toggle"><input type="checkbox" bind:checked={errorsOnly} /> Chỉ hiện câu lỗi</label>
     </div>
+    {#if questions.length}
+      <div class="shuffle-controls preview-shuffle-controls" aria-label="Tùy chọn thứ tự khi làm bài">
+        <label><input type="checkbox" bind:checked={shuffleQuestions} /> Đảo thứ tự câu hỏi</label>
+        <label><input type="checkbox" bind:checked={shuffleOptions} /> Đảo thứ tự đáp án</label>
+        <small class="muted">Áp dụng khi chọn “Lưu &amp; Làm bài ngay”.</small>
+      </div>
+    {/if}
   </section>
 
   {#if questions.length === 0}
     <div class="empty-state compact-empty">
       <h3>Chưa có câu hỏi để kiểm tra</h3>
-      <p>Quizard chưa tách được câu nào. Hãy thử tệp khác hoặc cấu hình Ollama cục bộ rồi dùng tính năng tách đề bằng AI.</p>
+      <p>Quizard chưa tách được câu nào. Hãy thử tệp khác hoặc kiểm tra cấu hình và kết nối nhà cung cấp AI.</p>
       <button class="outline secondary" type="button" onclick={onCancel}>Quay lại thư viện</button>
     </div>
   {:else if visibleQuestions.length}

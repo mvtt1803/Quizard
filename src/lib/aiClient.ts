@@ -1,7 +1,7 @@
 import type { OptionItem, Question } from '../types'
-import { cleanAiJsonResponse } from './parser'
+import { cleanAiJsonResponse, stripQuestionNumbering } from './parser'
 
-export type AiPreset = 'ollama' | 'lm-studio' | 'gemini'
+export type AiPreset = 'ollama' | 'lm-studio' | 'gemini' | 'openai' | 'claude'
 
 export interface AiSettings {
   preset: AiPreset
@@ -12,6 +12,8 @@ export interface AiSettings {
 export const AI_SETTINGS_KEY = 'quizard:ai-settings'
 export const AI_CHUNK_SIZE = 6000
 const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta'
+const OPENAI_API_BASE_URL = 'https://api.openai.com/v1'
+const ANTHROPIC_API_BASE_URL = 'https://api.anthropic.com/v1'
 const GEMINI_503_RETRY_DELAYS_MS = [1000, 2000]
 const EXTRACTION_SYSTEM_PROMPT = 'Bạn là trợ lý chuyển đề trắc nghiệm thành dữ liệu có cấu trúc. Trả lời CHỈ bằng JSON hợp lệ theo dạng {"questions":[{"prompt":"...","options":[{"key":"A","text":"..."}],"correctKeys":["A"],"explanation":"..."}]}. Giữ nguyên ngôn ngữ và nội dung đề. Không tự suy đoán đáp án nếu không có dấu hiệu; khi không biết, dùng correctKeys rỗng. Không thêm markdown hay văn bản ngoài JSON.'
 
@@ -24,6 +26,8 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 export function defaultModelForPreset(preset: AiPreset): string {
   if (preset === 'lm-studio') return ''
   if (preset === 'gemini') return 'gemini-2.5-flash'
+  if (preset === 'openai') return 'gpt-4o-mini'
+  if (preset === 'claude') return 'claude-3-5-haiku-latest'
   return DEFAULT_AI_SETTINGS.model
 }
 
@@ -36,11 +40,15 @@ export function loadAiSettings(): AiSettings {
 
     const storedValue = value as Record<string, unknown>
     const candidate = value as Partial<AiSettings>
-    const preset: AiPreset = storedValue.preset === 'gemini'
-      ? 'gemini'
-      : storedValue.preset === 'lm-studio' || (storedValue.preset === 'custom' && typeof storedValue.baseUrl === 'string' && /:1234(?:\/|$)/.test(storedValue.baseUrl))
-        ? 'lm-studio'
-        : 'ollama'
+    const preset: AiPreset = storedValue.preset === 'claude'
+      ? 'claude'
+      : storedValue.preset === 'openai'
+        ? 'openai'
+      : storedValue.preset === 'gemini'
+        ? 'gemini'
+        : storedValue.preset === 'lm-studio' || (storedValue.preset === 'custom' && typeof storedValue.baseUrl === 'string' && /:1234(?:\/|$)/.test(storedValue.baseUrl))
+          ? 'lm-studio'
+          : 'ollama'
     return {
       preset,
       model: typeof candidate.model === 'string' ? candidate.model : defaultModelForPreset(preset),
@@ -98,7 +106,7 @@ function asQuestion(value: unknown, index: number): Question {
   })
   const question: Question = {
     id: crypto.randomUUID(),
-    prompt: candidate.prompt.trim(),
+    prompt: stripQuestionNumbering(candidate.prompt),
     options,
     correctKeys,
     attempts: 0,
@@ -135,6 +143,13 @@ function apiBaseUrl(preset: AiPreset): string {
   return 'http://localhost:11434/v1'
 }
 
+function providerName(preset: AiPreset): string {
+  if (preset === 'gemini') return 'Gemini'
+  if (preset === 'openai') return 'OpenAI'
+  if (preset === 'claude') return 'Claude'
+  return 'máy chủ AI cục bộ'
+}
+
 async function requestAi(url: string, init: RequestInit): Promise<Response> {
   const { isTauri } = await import('@tauri-apps/api/core')
   if (isTauri()) {
@@ -168,6 +183,10 @@ function createHeaders(settings: AiSettings, json = false): Record<string, strin
   if (json) headers['Content-Type'] = 'application/json'
   if (settings.preset === 'gemini') {
     if (settings.apiKey.trim()) headers['x-goog-api-key'] = settings.apiKey.trim()
+  } else if (settings.preset === 'claude') {
+    if (settings.apiKey.trim()) headers['x-api-key'] = settings.apiKey.trim()
+    headers['anthropic-version'] = '2023-06-01'
+    headers['anthropic-dangerous-direct-browser-access'] = 'true'
   } else if (settings.apiKey.trim()) {
     headers.Authorization = `Bearer ${settings.apiKey.trim()}`
   }
@@ -180,12 +199,32 @@ function requireGeminiApiKey(settings: AiSettings): void {
   }
 }
 
+function requireOpenAiApiKey(settings: AiSettings): void {
+  if (settings.preset === 'openai' && !settings.apiKey.trim()) {
+    throw new Error('OpenAI cần API Key. Tạo khóa trong OpenAI Platform rồi nhập vào cấu hình.')
+  }
+}
+
+function requireClaudeApiKey(settings: AiSettings): void {
+  if (settings.preset === 'claude' && !settings.apiKey.trim()) {
+    throw new Error('Claude cần API Key. Tạo khóa trong Anthropic Console rồi nhập vào cấu hình.')
+  }
+}
+
 export async function detectAiModels(settings: AiSettings): Promise<string[]> {
   requireGeminiApiKey(settings)
   const isGemini = settings.preset === 'gemini'
+  requireOpenAiApiKey(settings)
+  const isOpenAi = settings.preset === 'openai'
+  requireClaudeApiKey(settings)
+  const isClaude = settings.preset === 'claude'
   const endpoint = isGemini
     ? `${GEMINI_API_BASE_URL}/models`
-    : `${apiBaseUrl(settings.preset)}/models`
+    : isOpenAi
+      ? `${OPENAI_API_BASE_URL}/models`
+      : isClaude
+        ? `${ANTHROPIC_API_BASE_URL}/models`
+      : `${apiBaseUrl(settings.preset)}/models`
   let response: Response
   try {
     const request = {
@@ -198,21 +237,25 @@ export async function detectAiModels(settings: AiSettings): Promise<string[]> {
   } catch {
     throw new Error(isGemini
       ? 'Không kết nối được Gemini. Hãy kiểm tra Internet và thử lại.'
-      : 'Không kết nối được máy chủ AI cục bộ. Hãy mở Ollama hoặc LM Studio và bật API server.')
+      : isOpenAi
+        ? 'Không kết nối được OpenAI. Hãy kiểm tra Internet và API Key.'
+        : isClaude
+          ? 'Không kết nối được Claude. Hãy kiểm tra Internet và API Key.'
+          : 'Không kết nối được máy chủ AI cục bộ. Hãy mở Ollama hoặc LM Studio và bật API server.')
   }
   if (!response.ok) {
     const details = (await response.text()).trim().slice(0, 300)
     if (isGemini && response.status === 503) {
       throw new Error(`Gemini đang quá tải tạm thời (HTTP 503). Quizard đã tự thử lại nhưng dịch vụ vẫn bận. Hãy đợi một chút rồi thử lại hoặc chọn model Gemini khác.${details ? ` Chi tiết: ${details}` : ''}`)
     }
-    throw new Error(`${isGemini ? 'Gemini' : 'Máy chủ AI'} trả lỗi HTTP ${response.status}${details ? `: ${details}` : ''}`)
+    throw new Error(`${providerName(settings.preset)} trả lỗi HTTP ${response.status}${details ? `: ${details}` : ''}`)
   }
 
   let data: unknown
   try {
     data = await response.json()
   } catch {
-    throw new Error(`${isGemini ? 'Gemini' : 'Máy chủ AI'} trả về danh sách model không hợp lệ.`)
+    throw new Error(`${providerName(settings.preset)} trả về danh sách model không hợp lệ.`)
   }
 
   if (isGemini) {
@@ -230,7 +273,7 @@ export async function detectAiModels(settings: AiSettings): Promise<string[]> {
   }
 
   if (!data || typeof data !== 'object' || !Array.isArray((data as { data?: unknown }).data)) {
-    throw new Error('Máy chủ AI không trả về danh sách model theo chuẩn OpenAI-compatible.')
+    throw new Error(`${providerName(settings.preset)} không trả về danh sách model hợp lệ.`)
   }
   return (data as { data: Array<{ id?: unknown }> }).data
     .map((model) => model && typeof model.id === 'string' ? model.id : '')
@@ -241,10 +284,18 @@ export async function extractQuestionsWithAi(text: string, settings: AiSettings)
   const model = settings.model.trim()
   if (!model) throw new Error('Hãy chọn một model đã có sẵn từ nhà cung cấp AI đã chọn.')
   requireGeminiApiKey(settings)
+  requireOpenAiApiKey(settings)
+  requireClaudeApiKey(settings)
   const isGemini = settings.preset === 'gemini'
+  const isOpenAi = settings.preset === 'openai'
+  const isClaude = settings.preset === 'claude'
   const endpoint = isGemini
     ? `${GEMINI_API_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`
-    : `${apiBaseUrl(settings.preset)}/chat/completions`
+    : isOpenAi
+      ? `${OPENAI_API_BASE_URL}/chat/completions`
+      : isClaude
+        ? `${ANTHROPIC_API_BASE_URL}/messages`
+        : `${apiBaseUrl(settings.preset)}/chat/completions`
   const prompt = `Hãy tách các câu hỏi trắc nghiệm sau thành JSON theo định dạng đã yêu cầu:\n\n${text}`
   const body = isGemini
     ? {
@@ -252,6 +303,14 @@ export async function extractQuestionsWithAi(text: string, settings: AiSettings)
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
       }
+    : isClaude
+      ? {
+          model,
+          max_tokens: 8192,
+          temperature: 0.1,
+          system: EXTRACTION_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: prompt }],
+        }
     : {
         model,
         temperature: 0.1,
@@ -274,7 +333,11 @@ export async function extractQuestionsWithAi(text: string, settings: AiSettings)
   } catch {
     throw new Error(isGemini
       ? 'Không kết nối được Gemini. Hãy kiểm tra Internet, API Key và trạng thái dịch vụ Google AI.'
-      : 'Không kết nối được máy chủ AI cục bộ. Hãy kiểm tra Ollama hoặc LM Studio đang chạy và model đã được nạp.')
+      : isOpenAi
+        ? 'Không kết nối được OpenAI. Hãy kiểm tra Internet, API Key và trạng thái dịch vụ.'
+        : isClaude
+          ? 'Không kết nối được Claude. Hãy kiểm tra Internet, API Key và trạng thái dịch vụ Anthropic.'
+          : 'Không kết nối được máy chủ AI cục bộ. Hãy kiểm tra Ollama hoặc LM Studio đang chạy và model đã được nạp.')
   }
 
   if (!response.ok) {
@@ -282,25 +345,32 @@ export async function extractQuestionsWithAi(text: string, settings: AiSettings)
     if (isGemini && response.status === 503) {
       throw new Error(`Gemini đang quá tải tạm thời (HTTP 503). Quizard đã tự thử lại nhưng dịch vụ vẫn bận. Hãy đợi một chút rồi thử lại hoặc chọn model Gemini khác.${details ? ` Chi tiết: ${details}` : ''}`)
     }
-    throw new Error(`${isGemini ? 'Gemini' : 'Dịch vụ AI'} trả lỗi HTTP ${response.status}${details ? `: ${details}` : ''}`)
+    throw new Error(`${providerName(settings.preset)} trả lỗi HTTP ${response.status}${details ? `: ${details}` : ''}`)
   }
 
   let data: unknown
   try {
     data = await response.json()
   } catch {
-    throw new Error(`${isGemini ? 'Gemini' : 'Dịch vụ AI'} trả về phản hồi không phải JSON.`)
+    throw new Error(`${providerName(settings.preset)} trả về phản hồi không phải JSON.`)
   }
   const content = isGemini
     ? data && typeof data === 'object'
       ? (data as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }> })
         .candidates?.[0]?.content?.parts?.map((part) => typeof part.text === 'string' ? part.text : '').join('')
       : undefined
+    : isClaude
+      ? data && typeof data === 'object'
+        ? (data as { content?: Array<{ type?: unknown; text?: unknown }> }).content
+          ?.filter((block) => block.type === 'text')
+          .map((block) => typeof block.text === 'string' ? block.text : '')
+          .join('')
+        : undefined
     : data && typeof data === 'object'
       ? (data as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]?.message?.content
       : undefined
   if (typeof content !== 'string' || !content.trim()) {
-    throw new Error(`${isGemini ? 'Gemini' : 'Dịch vụ AI'} không trả về nội dung. Hãy kiểm tra model và thử lại.`)
+    throw new Error(`${providerName(settings.preset)} không trả về nội dung. Hãy kiểm tra model và thử lại.`)
   }
   return parseAiQuestionsResponse(content)
 }
