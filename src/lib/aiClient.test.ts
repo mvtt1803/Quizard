@@ -51,21 +51,33 @@ describe('parseAiQuestionsResponse', () => {
 })
 
 describe('loadAiSettings', () => {
-  it('preserves the LM Studio preset and endpoint from local storage', () => {
+  it('preserves the LM Studio provider settings', () => {
     vi.stubGlobal('localStorage', {
       getItem: vi.fn().mockReturnValue(JSON.stringify({
         preset: 'lm-studio',
-        baseUrl: 'http://localhost:1234/v1',
         model: 'local-model',
         apiKey: '',
       })),
     })
 
-    expect(loadAiSettings()).toMatchObject({
+    expect(loadAiSettings()).toEqual({
       preset: 'lm-studio',
-      baseUrl: 'http://localhost:1234/v1',
       model: 'local-model',
+      apiKey: '',
     })
+  })
+
+  it('migrates the former custom Ollama endpoint to the Ollama provider', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn().mockReturnValue(JSON.stringify({
+        preset: 'custom',
+        baseUrl: 'http://localhost:11434/v1',
+        model: 'qwen2.5:7b',
+        apiKey: '',
+      })),
+    })
+
+    expect(loadAiSettings()).toEqual(DEFAULT_AI_SETTINGS)
   })
 
   it('returns Ollama defaults when no saved settings exist', () => {
@@ -75,7 +87,7 @@ describe('loadAiSettings', () => {
 })
 
 describe('detectAiModels', () => {
-  it('discovers models already served by LM Studio without downloading them', async () => {
+  it('discovers local LM Studio models without downloading them', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       data: [{ id: 'mistral-local' }, { id: 'qwen-local' }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
@@ -83,7 +95,6 @@ describe('detectAiModels', () => {
 
     const models = await detectAiModels({
       preset: 'lm-studio',
-      baseUrl: 'http://localhost:1234/v1',
       model: '',
       apiKey: '',
     })
@@ -95,23 +106,45 @@ describe('detectAiModels', () => {
     )
   })
 
-  it('does not probe a non-local AI endpoint', async () => {
+  it('lists only Gemini models supporting content generation', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      models: [
+        { name: 'models/gemini-2.5-flash', baseModelId: 'gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-embedding', supportedGenerationMethods: ['embedContent'] },
+        { name: 'models/gemini-1.5-pro', supportedGenerationMethods: ['generateContent'] },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const models = await detectAiModels({
+      preset: 'gemini',
+      model: 'gemini-2.5-flash',
+      apiKey: 'test-key',
+    })
+
+    expect(models).toEqual(['gemini-2.5-flash', 'gemini-1.5-pro'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models',
+      expect.objectContaining({ headers: { 'x-goog-api-key': 'test-key' } }),
+    )
+  })
+
+  it('requires a Gemini API key before making a request', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(detectAiModels({
-      preset: 'custom',
-      baseUrl: 'https://example.test/v1',
-      model: 'model',
+      preset: 'gemini',
+      model: 'gemini-2.5-flash',
       apiKey: '',
-    })).rejects.toThrow('Không gửi đề đến máy chủ bên ngoài.')
+    })).rejects.toThrow('Gemini cần API Key.')
 
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
 describe('extractQuestionsWithAi', () => {
-  it('uses the local OpenAI-compatible endpoint and optional bearer key', async () => {
+  it('uses the LM Studio OpenAI-compatible endpoint and optional bearer key', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       choices: [{ message: { content: '{"questions":[{"prompt":"Q?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}' } }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
@@ -119,7 +152,6 @@ describe('extractQuestionsWithAi', () => {
 
     await extractQuestionsWithAi('Đề mẫu', {
       preset: 'lm-studio',
-      baseUrl: 'http://localhost:1234/v1/',
       model: 'quiz-model',
       apiKey: 'secret-key',
     })
@@ -130,16 +162,80 @@ describe('extractQuestionsWithAi', () => {
     )
   })
 
-  it('rejects remote endpoints without sending the exam text', async () => {
+  it('uses Gemini generateContent with a header API key and structured JSON mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{ text: '{"questions":[{"prompt":"Q?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}' }],
+        },
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const questions = await extractQuestionsWithAi('Đề mẫu', {
+      preset: 'gemini',
+      model: 'gemini-2.5-flash',
+      apiKey: 'gemini-secret',
+    })
+
+    expect(questions).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      expect.objectContaining({
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': 'gemini-secret' },
+        body: expect.stringContaining('"responseMimeType":"application/json"'),
+      }),
+    )
+  })
+
+  it('retries Gemini 503 once and completes when the service recovers', async () => {
+    const success = new Response(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{ text: '{"questions":[{"prompt":"Q?","options":[{"key":"A","text":"A"},{"key":"B","text":"B"}],"correctKeys":["A"]}]}' }],
+        },
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('temporarily unavailable', { status: 503 }))
+      .mockResolvedValueOnce(success)
+    vi.stubGlobal('fetch', fetchMock)
+
+    const questions = await extractQuestionsWithAi('Đề mẫu', {
+      preset: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      apiKey: 'gemini-secret',
+    })
+
+    expect(questions).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns a clear Vietnamese message after Gemini remains overloaded', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('service unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response('service unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response('service unavailable', { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(extractQuestionsWithAi('Đề mẫu', {
+      preset: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      apiKey: 'gemini-secret',
+    })).rejects.toThrow('Gemini đang quá tải tạm thời (HTTP 503). Quizard đã tự thử lại')
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('requires a Gemini API key and never sends without one', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(extractQuestionsWithAi('Đề riêng tư', {
-      preset: 'custom',
-      baseUrl: 'https://example.test/v1',
-      model: 'quiz-model',
+      preset: 'gemini',
+      model: 'gemini-2.5-flash',
       apiKey: '',
-    })).rejects.toThrow('Không gửi đề đến máy chủ bên ngoài.')
+    })).rejects.toThrow('Gemini cần API Key.')
 
     expect(fetchMock).not.toHaveBeenCalled()
   })

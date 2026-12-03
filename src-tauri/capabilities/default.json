@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Quizard chỉ có thể gọi API của các máy chủ AI trên localhost.",
+  "description": "Quizard gọi API của Ollama/LM Studio trên localhost hoặc Gemini API của Google.",
   "windows": [
     "main"
   ],
@@ -15,7 +15,8 @@
         { "url": "http://[::1]:*" },
         { "url": "https://localhost:*" },
         { "url": "https://127.0.0.1:*" },
-        { "url": "https://[::1]:*" }
+        { "url": "https://[::1]:*" },
+        { "url": "https://generativelanguage.googleapis.com/**" }
       ]
     }
   ]

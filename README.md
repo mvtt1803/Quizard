@@ -33,8 +33,13 @@ npm run build
 
 Ứng dụng nhận tệp `.docx`, `.txt`, `.pdf`, văn bản dán trực tiếp và bản sao lưu JSON. Với PDF dạng văn bản, Quizard trích xuất cục bộ và dùng định dạng in đậm làm tín hiệu đáp án. PDF scan cần có lớp văn bản/OCR; Quizard không gửi ảnh hoặc đề đến dịch vụ bên ngoài. Khi dán đề, có thể nhập thêm bảng đáp án rời như `1A 2C 3D`. Chỉnh sửa đáp án trong màn hình xem trước trước khi lưu bộ đề.
 
-## AI cục bộ tùy chọn
+## Nhà cung cấp AI
 
-Trong khu vực AI, chọn Ollama (`http://localhost:11434/v1`) hoặc LM Studio (`http://localhost:1234/v1`), rồi bấm **Kiểm tra kết nối**. Quizard chỉ truy vấn danh sách model mà máy chủ hiện có; không tải hoặc cài model thay người dùng. Chọn model đã có sẵn để tách văn bản hoặc tệp `.txt` / `.docx` / `.pdf`. Văn bản dài được xử lý tuần tự thành cụm khoảng 6.000 ký tự và kết quả mở trong màn hình xem trước. Base URL, model và API Key tùy chọn được lưu trong `localStorage`.
+Trong khu vực AI có đúng ba lựa chọn:
 
-Nếu chưa cài máy chủ AI, Quizard vẫn hoạt động bình thường; mục AI sẽ hướng dẫn cài Ollama tại `ollama.com/download` hoặc LM Studio tại `lmstudio.ai/download`. Bản desktop gọi API loopback qua Tauri HTTP plugin với quyền giới hạn vào `localhost`, `127.0.0.1` và `::1`, nên không cần mở CORS cho Quizard. API Key (nếu có) chỉ dùng cho endpoint loopback.
+- **Ollama** (`http://localhost:11434/v1`) và **LM Studio** (`http://localhost:1234/v1`) chạy cục bộ. Bấm **Kiểm tra kết nối** để liệt kê model đang có; Quizard không tự cài hay tải model. Cài riêng tại `ollama.com/download` hoặc `lmstudio.ai/download`.
+- **Gemini** dùng Gemini API qua Internet, cần API Key tạo từ [Google AI Studio](https://aistudio.google.com/app/apikey).
+
+Chọn model có sẵn, sau đó tách văn bản hoặc tệp `.txt` / `.docx` / `.pdf`. Văn bản dài được xử lý tuần tự thành cụm khoảng 6.000 ký tự rồi mở trong màn hình xem trước. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị.
+
+**Lưu ý riêng tư:** Ollama và LM Studio xử lý nội dung trên máy bạn. Khi chọn Gemini, nội dung đề được gửi đến Google để xử lý; không dùng Gemini cho tài liệu bạn không muốn chia sẻ với dịch vụ bên ngoài. Nếu không cấu hình hoặc kết nối AI, các tính năng lõi của Quizard vẫn hoạt động. Bản desktop giới hạn Ollama/LM Studio vào loopback và chỉ cho phép kết nối Gemini tới `generativelanguage.googleapis.com`.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AI_SETTINGS_KEY, detectAiModels, extractQuestionsWithAi, loadAiSettings, splitTextIntoChunks, type AiPreset, type AiSettings } from '../lib/aiClient'
+  import { AI_SETTINGS_KEY, defaultModelForPreset, detectAiModels, extractQuestionsWithAi, loadAiSettings, splitTextIntoChunks, type AiPreset, type AiSettings } from '../lib/aiClient'
   import { extractDocxText, parseDocxFile, parseRawText } from '../lib/parser'
   import type { Question, QuizSet } from '../types'
 
@@ -25,7 +25,7 @@
   let aiChunkCount = $state(0)
   let separateAnswerKey = $state('')
   let aiConnectionStatus = $state<'not-detected' | 'checking' | 'connected'>('not-detected')
-  let aiConnectionMessage = $state('Chưa phát hiện máy chủ AI cục bộ.')
+  let aiConnectionMessage = $state('Chưa kiểm tra nhà cung cấp AI.')
   let availableAiModels = $state<string[]>([])
   let aiReady = $derived(aiConnectionStatus === 'connected' && availableAiModels.includes(aiSettings.model))
 
@@ -38,27 +38,16 @@
   })
 
   function choosePreset(preset: AiPreset) {
-    if (preset === 'ollama') {
-      aiSettings = { ...aiSettings, preset, baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b', apiKey: '' }
-    } else if (preset === 'lm-studio') {
-      aiSettings = { ...aiSettings, preset, baseUrl: 'http://localhost:1234/v1', model: '', apiKey: '' }
-    } else {
-      aiSettings = { ...aiSettings, preset }
-    }
+    aiSettings = { preset, model: defaultModelForPreset(preset), apiKey: '' }
     availableAiModels = []
     aiConnectionStatus = 'not-detected'
-    aiConnectionMessage = 'Chưa kiểm tra máy chủ AI cục bộ.'
+    aiConnectionMessage = 'Chưa kiểm tra nhà cung cấp AI.'
   }
 
   function markAiSettingsChanged() {
-    aiSettings.preset = 'custom'
     availableAiModels = []
     aiConnectionStatus = 'not-detected'
-    aiConnectionMessage = 'Cấu hình đã thay đổi. Hãy kiểm tra lại máy chủ AI.'
-  }
-
-  function markAiModelChanged() {
-    aiSettings.preset = 'custom'
+    aiConnectionMessage = 'Cấu hình đã thay đổi. Hãy kiểm tra lại kết nối.'
   }
 
   async function checkAiConnection() {
@@ -71,13 +60,18 @@
       aiConnectionStatus = 'connected'
       if (models.length) {
         if (!models.includes(aiSettings.model)) aiSettings.model = models[0]
-        aiConnectionMessage = `Đã kết nối, tìm thấy ${models.length} model có sẵn. Quizard không tự tải model.`
+        aiConnectionMessage = aiSettings.preset === 'gemini'
+          ? `Đã kết nối Gemini, tìm thấy ${models.length} model có thể tạo nội dung.`
+          : `Đã kết nối, tìm thấy ${models.length} model có sẵn. Quizard không tự tải model.`
       } else {
-        aiConnectionMessage = 'Đã kết nối máy chủ nhưng chưa tìm thấy model có sẵn. Hãy nạp hoặc tải model trong Ollama/LM Studio trước.'
+        aiConnectionMessage = aiSettings.preset === 'gemini'
+          ? 'Kết nối thành công nhưng không tìm thấy model Gemini hỗ trợ tạo nội dung.'
+          : 'Đã kết nối máy chủ nhưng chưa tìm thấy model. Hãy nạp hoặc tải model trong Ollama/LM Studio trước.'
       }
     } catch (cause) {
       aiConnectionStatus = 'not-detected'
-      aiConnectionMessage = cause instanceof Error ? `Chưa phát hiện máy chủ AI cục bộ. ${cause.message}` : 'Chưa phát hiện máy chủ AI cục bộ.'
+      const providerName = aiSettings.preset === 'gemini' ? 'Gemini' : 'máy chủ AI cục bộ'
+      aiConnectionMessage = cause instanceof Error ? `Chưa kết nối được ${providerName}. ${cause.message}` : `Chưa kết nối được ${providerName}.`
     }
   }
 
@@ -131,7 +125,7 @@
         text = await file.text()
       }
       if (!text.trim() && file.name.toLowerCase().endsWith('.pdf')) {
-        throw new Error('PDF không có lớp văn bản để đọc. AI cục bộ hiện chỉ xử lý được phần chữ trích xuất; hãy dùng PDF có OCR hoặc dán nội dung đã nhận dạng.')
+        throw new Error('PDF không có lớp văn bản để đọc. Hãy dùng PDF có OCR hoặc dán nội dung đã nhận dạng.')
       }
       await parseWithAi(text, file.name.replace(/\.(docx|txt|pdf)$/i, ''))
     } catch (cause) {
@@ -163,7 +157,7 @@
       if (!questions.length) {
         throw new Error(lowerName.endsWith('.pdf')
           ? 'Không tìm thấy câu hỏi. Nếu đây là PDF scan, hãy dùng bản có OCR/lớp văn bản rồi thử lại.'
-          : 'Không tìm thấy câu hỏi nào. Hãy kiểm tra định dạng tệp hoặc dùng tính năng tách đề bằng AI cục bộ.')
+          : 'Không tìm thấy câu hỏi nào. Hãy kiểm tra định dạng tệp hoặc dùng tính năng tách đề bằng AI.')
       }
       onPreview(questions, file.name.replace(/\.(docx|txt|pdf)$/i, ''))
     } catch (cause) {
@@ -199,7 +193,7 @@
       <p class="eyebrow"><span class="eyebrow-dot"></span> HỌC TẬP CỦA BẠN, TRÊN THIẾT BỊ CỦA BẠN</p>
       <h1>Quizard<span class="brand-dot">.</span></h1>
       <p class="muted">Biến đề trắc nghiệm thành buổi ôn tập tức thì.</p>
-      <div class="hero-trust"><span aria-hidden="true">✦</span> Riêng tư · Gọn nhẹ · Học theo cách của bạn</div>
+      <div class="hero-trust"><span aria-hidden="true">✦</span> Học theo cách của bạn · Dữ liệu AI tùy nhà cung cấp</div>
     </div>
     <div class="hero-art" aria-hidden="true">
       <span class="hero-spark hero-spark-one">✳</span>
@@ -241,10 +235,14 @@
     </div>
     <div class="ai-connection" role="status" aria-live="polite">
       <div>
-        <strong>{aiConnectionStatus === 'checking' ? 'Đang kiểm tra máy chủ AI…' : aiConnectionStatus === 'connected' ? 'Máy chủ AI cục bộ' : 'Chưa phát hiện máy chủ AI cục bộ'}</strong>
+        <strong>{aiConnectionStatus === 'checking' ? 'Đang kiểm tra kết nối…' : aiConnectionStatus === 'connected' ? 'Đã kết nối nhà cung cấp AI' : aiSettings.preset === 'gemini' ? 'Gemini chưa được kết nối' : 'Chưa phát hiện máy chủ AI cục bộ'}</strong>
         <p>{aiConnectionMessage}</p>
         {#if aiConnectionStatus !== 'connected'}
-          <small>Quizard không kèm Ollama, LM Studio hay model. Cài riêng nếu cần: ollama.com/download · lmstudio.ai/download. Các tính năng khác vẫn hoạt động bình thường.</small>
+          {#if aiSettings.preset === 'gemini'}
+            <small>Gemini cần API Key và Internet. Tạo API Key tại <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>. Nội dung đề sẽ được gửi đến Google để xử lý.</small>
+          {:else}
+            <small>Quizard không kèm Ollama, LM Studio hay model. Cài riêng nếu cần: <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a> · <a href="https://lmstudio.ai/download" target="_blank" rel="noreferrer">LM Studio</a>. Các tính năng khác vẫn hoạt động bình thường.</small>
+          {/if}
         {/if}
       </div>
       <button class="outline secondary" type="button" onclick={checkAiConnection} disabled={aiConnectionStatus === 'checking'}>
@@ -258,25 +256,26 @@
           <select id="ai-preset" value={aiSettings.preset} onchange={(event) => choosePreset(event.currentTarget.value as AiPreset)}>
             <option value="ollama">Ollama (Local)</option>
             <option value="lm-studio">LM Studio (Local)</option>
-            <option value="custom">Tùy chỉnh (máy chủ cục bộ)</option>
+            <option value="gemini">Gemini</option>
           </select>
         </label>
-        <label for="ai-base-url">Base URL
-          <input id="ai-base-url" type="url" bind:value={aiSettings.baseUrl} oninput={markAiSettingsChanged} placeholder="http://localhost:11434/v1 hoặc :1234/v1" />
-        </label>
         <label for="ai-model">Model
-          <input id="ai-model" list="available-ai-models" bind:value={aiSettings.model} oninput={markAiModelChanged} placeholder="Kiểm tra kết nối để tìm model có sẵn" />
+          <input id="ai-model" list="available-ai-models" bind:value={aiSettings.model} placeholder="Kiểm tra kết nối để tìm model có sẵn" />
           <datalist id="available-ai-models">
             {#each availableAiModels as model (model)}
               <option value={model}></option>
             {/each}
           </datalist>
         </label>
-        <label for="ai-api-key">API Key <small>(để trống nếu chạy local)</small>
-          <input id="ai-api-key" type="password" autocomplete="off" bind:value={aiSettings.apiKey} oninput={markAiSettingsChanged} placeholder="API Key tùy chọn" />
+        <label for="ai-api-key">API Key <small>{aiSettings.preset === 'gemini' ? '(bắt buộc)' : '(tùy chọn, tùy cấu hình local)'}</small>
+          <input id="ai-api-key" type="password" autocomplete="off" bind:value={aiSettings.apiKey} oninput={markAiSettingsChanged} placeholder={aiSettings.preset === 'gemini' ? 'Nhập API Key từ Google AI Studio' : 'Để trống nếu máy chủ local không yêu cầu'} />
         </label>
       </div>
-      <small class="muted">Chỉ chấp nhận máy chủ trên thiết bị này (localhost, 127.0.0.1 hoặc ::1). Cấu hình được lưu trong localStorage; đề chỉ được gửi đến máy chủ cục bộ đã chọn.</small>
+      {#if aiSettings.preset === 'gemini'}
+        <small class="muted">Gemini chạy trên dịch vụ Google, cần Internet và API Key. Nội dung đề được gửi đến Google; API Key lưu trong localStorage trên thiết bị này. <a href="https://ai.google.dev/gemini-api/docs" target="_blank" rel="noreferrer">Tìm hiểu Gemini API</a>.</small>
+      {:else}
+        <small class="muted">Ollama và LM Studio chạy trên máy này; Quizard không gửi đề hoặc API Key ra ngoài. Quizard không tự cài hay tải model. Cấu hình được lưu trong localStorage.</small>
+      {/if}
     </details>
     {#if busy && aiChunkCount > 0}
       <div class="ai-progress" role="status">
@@ -342,5 +341,5 @@
       </div>
     {/if}
   </section>
-  <footer class="privacy-note"><span aria-hidden="true">●</span> Bộ đề và tiến độ được lưu trên thiết bị này. AI chỉ kết nối với mô hình chạy cục bộ trên máy bạn.</footer>
+  <footer class="privacy-note"><span aria-hidden="true">●</span> Bộ đề và tiến độ lưu trên thiết bị này. Ollama/LM Studio xử lý cục bộ; Gemini gửi nội dung đề đến Google khi bạn chọn nhà cung cấp này.</footer>
 </main>
