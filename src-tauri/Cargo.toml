@@ -1,0 +1,19 @@
+[package]
+name = "quizard"
+version = "0.1.0"
+description = "Ứng dụng ôn tập trắc nghiệm"
+edition = "2024"
+rust-version = "1.94"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "quizard_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
