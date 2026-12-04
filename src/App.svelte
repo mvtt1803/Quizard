@@ -15,6 +15,7 @@
   let activeQuestions = $state<Question[]>([])
   let isLoading = $state(true)
   let appError = $state('')
+  let pendingPersistTimer: ReturnType<typeof setTimeout> | undefined
 
   $effect(() => {
     let active = true
@@ -40,6 +41,31 @@
     }
   }
 
+  function schedulePersist() {
+    if (pendingPersistTimer) clearTimeout(pendingPersistTimer)
+    pendingPersistTimer = setTimeout(() => {
+      pendingPersistTimer = undefined
+      void persistSets()
+    }, 350)
+  }
+
+  async function flushPendingPersist() {
+    if (!pendingPersistTimer) return
+    clearTimeout(pendingPersistTimer)
+    pendingPersistTimer = undefined
+    await persistSets()
+  }
+
+  $effect(() => {
+    const flush = () => { void flushPendingPersist() }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', flush)
+    }
+  })
+
   function openPreview(questions: Question[], title: string) {
     draftQuestions = structuredClone(questions)
     draftTitle = title
@@ -56,7 +82,8 @@
   }
 
   function startQuiz(quizSet: QuizSet, wrongOnly: boolean, shuffleQuestions: boolean, shuffleOptions: boolean) {
-    const questions = structuredClone($state.snapshot(quizSet.questions))
+    const questions = $state.snapshot(quizSet.questions)
+      .map((question) => ({ ...question, options: [...question.options] }))
       .filter((question) => !wrongOnly || question.wrongCount > 0)
     if (shuffleOptions) questions.forEach((question) => shuffle(question.options))
     activeQuestions = shuffleQuestions ? shuffle(questions) : questions
@@ -111,7 +138,7 @@
     if (!question) return
     question.attempts += 1
     if (!correct) question.wrongCount += 1
-    void persistSets()
+    schedulePersist()
   }
 </script>
 

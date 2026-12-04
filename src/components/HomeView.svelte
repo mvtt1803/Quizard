@@ -95,14 +95,20 @@
     aiProgress = `Đang xử lý cụm 1/${chunks.length}`
     try {
       const questions: Question[] = []
-      for (let index = 0; index < chunks.length; index += 1) {
-        aiChunkIndex = index + 1
-        aiProgress = `Đang xử lý cụm ${index + 1}/${chunks.length}`
+      const concurrency = aiSettings.preset === 'ollama' || aiSettings.preset === 'lm-studio' ? 1 : 3
+      for (let start = 0; start < chunks.length; start += concurrency) {
+        const batch = chunks.slice(start, start + concurrency)
+        aiChunkIndex = start + 1
+        aiProgress = batch.length === 1
+          ? `Đang xử lý cụm ${start + 1}/${chunks.length}`
+          : `Đang xử lý các cụm ${start + 1}-${Math.min(start + batch.length, chunks.length)}`
         try {
-          questions.push(...await extractQuestionsWithAi(chunks[index], $state.snapshot(aiSettings)))
+          const batchResults = await Promise.all(batch.map((chunk) => extractQuestionsWithAi(chunk, $state.snapshot(aiSettings))))
+          batchResults.forEach((batchQuestions) => questions.push(...batchQuestions))
+          aiChunkIndex = Math.min(start + batch.length, chunks.length)
         } catch (cause) {
           const message = cause instanceof Error ? cause.message : 'Lỗi không xác định.'
-          throw new Error(`Cụm ${index + 1}/${chunks.length}: ${message}`)
+          throw new Error(`Cụm ${start + 1}-${Math.min(start + batch.length, chunks.length)}: ${message}`)
         }
       }
       if (!questions.length) throw new Error('AI không tìm thấy câu hỏi nào trong nội dung đã gửi.')
