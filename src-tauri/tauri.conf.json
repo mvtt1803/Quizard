@@ -38,6 +38,11 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/installer-hooks.nsh"
+      }
+    },
     "shortDescription": "Ứng dụng ôn tập trắc nghiệm",
     "category": "Education",
     "icon": [

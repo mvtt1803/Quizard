@@ -9,6 +9,16 @@ npm install
 npm run dev
 ```
 
+## Cài đặt ứng dụng trên Windows
+
+1. Nhấp đúp vào file `Quizard-Setup.exe` đã tải về; không cần mở CMD hay chạy lệnh.
+2. Làm theo hướng dẫn của trình cài đặt; có thể giữ thư mục cài đặt mặc định hoặc chọn thư mục khác.
+3. Ở màn hình hoàn tất, có thể tạo shortcut trên Desktop và chọn chạy Quizard ngay.
+4. Mở Quizard từ shortcut đã tạo hoặc từ menu Start.
+
+Sau khi cài đặt hoàn tất, file `Uninstall-Quizard.bat` được tạo trong thư mục cài app
+để mở trình gỡ cài đặt của NSIS. Cũng có thể gỡ app qua **Settings → Apps → Installed apps**.
+
 ## Chạy và đóng gói ứng dụng desktop
 
 Quizard dùng Tauri 2 để tạo installer Windows dạng NSIS. Máy phát triển cần Node.js, Rust (1.94 trở lên), Microsoft C++ Build Tools và WebView2 Runtime.
@@ -19,9 +29,7 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-Installer được tạo trong `src-tauri/target/release/bundle/nsis/` và tự sao chép thành `Quizard-Setup.exe` ở thư mục gốc sau `npm run desktop:build`. Chạy trực tiếp file `.exe`; không cần shortcut. Quizard không đóng gói Ollama, LM Studio hoặc bất kỳ model nào; thiếu máy chủ AI không ảnh hưởng thư viện, nhập đề thủ công, làm bài hay lưu tiến độ.
-
-`Uninstall-Quizard.bat` mở trình gỡ cài đặt do NSIS tạo sau khi cài app. Có thể gỡ app bình thường qua **Settings → Apps → Installed apps**.
+Installer được tạo trong `src-tauri/target/release/bundle/nsis/` và tự sao chép thành `Quizard-Setup.exe` ở thư mục gốc sau `npm run desktop:build`. Có thể chạy installer trực tiếp; shortcut không bắt buộc. Quizard không đóng gói Ollama, LM Studio hoặc bất kỳ model nào; thiếu máy chủ AI không ảnh hưởng thư viện, nhập đề thủ công, làm bài hay lưu tiến độ.
 
 ## Kiểm tra và build
 
