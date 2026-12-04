@@ -151,11 +151,6 @@ function providerName(preset: AiPreset): string {
 }
 
 async function requestAi(url: string, init: RequestInit): Promise<Response> {
-  const { isTauri } = await import('@tauri-apps/api/core')
-  if (isTauri()) {
-    const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http')
-    return tauriFetch(url, init)
-  }
   return fetch(url, init)
 }
 

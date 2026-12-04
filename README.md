@@ -9,27 +9,24 @@ npm install
 npm run dev
 ```
 
-## Cài đặt ứng dụng trên Windows
+## Build và triển khai web
 
-1. Nhấp đúp vào file `Quizard-Setup.exe` đã tải về; không cần mở CMD hay chạy lệnh.
-2. Làm theo hướng dẫn của trình cài đặt; có thể giữ thư mục cài đặt mặc định hoặc chọn thư mục khác.
-3. Ở màn hình hoàn tất, có thể tạo shortcut trên Desktop và chọn chạy Quizard ngay.
-4. Mở Quizard từ shortcut đã tạo hoặc từ menu Start.
-
-Sau khi cài đặt hoàn tất, file `Uninstall-Quizard.bat` được tạo trong thư mục cài app
-để mở trình gỡ cài đặt của NSIS. Cũng có thể gỡ app qua **Settings → Apps → Installed apps**.
-
-## Chạy và đóng gói ứng dụng desktop
-
-Quizard dùng Tauri 2 để tạo installer Windows dạng NSIS. Máy phát triển cần Node.js, Rust (1.94 trở lên), Microsoft C++ Build Tools và WebView2 Runtime.
-
-```powershell
-npm install
-npm run desktop:dev
-npm run desktop:build
+```sh
+npm run build
+npm run preview
 ```
 
-Installer được tạo trong `src-tauri/target/release/bundle/nsis/` và tự sao chép thành `Quizard-Setup.exe` ở thư mục gốc sau `npm run desktop:build`. Có thể chạy installer trực tiếp; shortcut không bắt buộc. Quizard không đóng gói Ollama, LM Studio hoặc bất kỳ model nào; thiếu máy chủ AI không ảnh hưởng thư viện, nhập đề thủ công, làm bài hay lưu tiến độ.
+Lệnh build tạo website tĩnh trong thư mục `dist/`. Có thể triển khai thư mục này lên dịch vụ hosting tĩnh bất kỳ; không cần backend. Dữ liệu đề và tiến độ được lưu riêng trong trình duyệt trên thiết bị hiện tại.
+
+### Triển khai lên Vercel
+
+Repo đã có `vercel.json` cấu hình build bằng `npm run build` và thư mục đầu ra `dist/`.
+
+1. Đẩy repo lên GitHub, GitLab hoặc Bitbucket.
+2. Trên [Vercel](https://vercel.com/new), chọn **Add New Project** rồi import repo.
+3. Giữ cấu hình build mặc định từ `vercel.json`, chọn **Deploy**.
+
+Không cần tạo biến môi trường hay backend cho phiên bản hiện tại. Người dùng tự nhập API key trong ứng dụng; không đưa API key vào biến `VITE_*` vì các biến đó sẽ được đóng gói và hiển thị trong trình duyệt.
 
 ## Kiểm tra và build
 
@@ -52,4 +49,4 @@ Trong khu vực AI có năm lựa chọn:
 
 Chọn model có sẵn, sau đó tách văn bản hoặc tệp `.txt` / `.docx` / `.pdf`. Văn bản dài được xử lý tuần tự thành cụm khoảng 6.000 ký tự rồi mở trong màn hình xem trước. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị.
 
-**Lưu ý riêng tư:** Ollama và LM Studio xử lý nội dung trên máy bạn. Khi chọn Gemini, OpenAI hoặc Claude, nội dung đề được gửi đến nhà cung cấp tương ứng; không dùng các dịch vụ này cho tài liệu bạn không muốn chia sẻ ra ngoài. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị. Nếu không cấu hình hoặc kết nối AI, các tính năng lõi của Quizard vẫn hoạt động. Bản desktop giới hạn Ollama/LM Studio vào loopback và chỉ cho phép kết nối tới `generativelanguage.googleapis.com`, `api.openai.com` và `api.anthropic.com`.
+**Lưu ý riêng tư:** Ollama và LM Studio xử lý nội dung trên máy bạn. Khi chọn Gemini, OpenAI hoặc Claude, nội dung đề được gửi đến nhà cung cấp tương ứng; không dùng các dịch vụ này cho tài liệu bạn không muốn chia sẻ ra ngoài. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị. Nếu không cấu hình hoặc kết nối AI, các tính năng lõi của Quizard vẫn hoạt động. Kết nối tới Ollama/LM Studio từ trình duyệt có thể cần cho phép truy cập mạng cục bộ trong cấu hình CORS của máy chủ đó.
