@@ -3,8 +3,12 @@ import {
   DEFAULT_AI_SETTINGS,
   detectAiModels,
   extractQuestionsWithAi,
+  loadAiModels,
   loadAiSettings,
+  loadAiSettingsForPreset,
   parseAiQuestionsResponse,
+  saveAiModels,
+  saveAiSettings,
   splitTextIntoChunks,
 } from './aiClient'
 
@@ -56,6 +60,28 @@ describe('parseAiQuestionsResponse', () => {
 })
 
 describe('loadAiSettings', () => {
+  it('remembers settings separately for each provider', () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((key: string) => values.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => values.set(key, value)),
+    })
+
+    saveAiSettings({ preset: 'openai', model: 'gpt-custom', apiKey: 'openai-secret' })
+    saveAiSettings({ preset: 'gemini', model: 'gemini-custom', apiKey: 'gemini-secret' })
+
+    expect(loadAiSettingsForPreset('openai')).toEqual({
+      preset: 'openai',
+      model: 'gpt-custom',
+      apiKey: 'openai-secret',
+    })
+    expect(loadAiSettingsForPreset('gemini')).toEqual({
+      preset: 'gemini',
+      model: 'gemini-custom',
+      apiKey: 'gemini-secret',
+    })
+  })
+
   it('preserves the OpenAI provider settings', () => {
     vi.stubGlobal('localStorage', {
       getItem: vi.fn().mockReturnValue(JSON.stringify({
@@ -120,6 +146,23 @@ describe('loadAiSettings', () => {
   it('returns Ollama defaults when no saved settings exist', () => {
     vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(null) })
     expect(loadAiSettings()).toEqual(DEFAULT_AI_SETTINGS)
+  })
+})
+
+describe('saved AI models', () => {
+  it('caches model lists separately for each provider', () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((key: string) => values.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => values.set(key, value)),
+    })
+
+    saveAiModels('openai', ['gpt-4o-mini'])
+    saveAiModels('gemini', ['gemini-2.5-flash'])
+
+    expect(loadAiModels('openai')).toEqual(['gpt-4o-mini'])
+    expect(loadAiModels('gemini')).toEqual(['gemini-2.5-flash'])
+    expect(loadAiModels('claude')).toEqual([])
   })
 })
 

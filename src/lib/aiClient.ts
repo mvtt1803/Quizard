@@ -10,7 +10,10 @@ export interface AiSettings {
 }
 
 export const AI_SETTINGS_KEY = 'quizard:ai-settings'
+export const AI_PROVIDER_SETTINGS_KEY = 'quizard:ai-provider-settings'
+export const AI_MODELS_KEY = 'quizard:ai-models'
 export const AI_CHUNK_SIZE = 6000
+const AI_PRESETS: AiPreset[] = ['ollama', 'lm-studio', 'gemini', 'openai', 'claude']
 const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta'
 const OPENAI_API_BASE_URL = 'https://api.openai.com/v1'
 const ANTHROPIC_API_BASE_URL = 'https://api.anthropic.com/v1'
@@ -23,12 +26,78 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   apiKey: '',
 }
 
+type ProviderSettings = Pick<AiSettings, 'model' | 'apiKey'>
+
 export function defaultModelForPreset(preset: AiPreset): string {
   if (preset === 'lm-studio') return ''
   if (preset === 'gemini') return 'gemini-2.5-flash'
   if (preset === 'openai') return 'gpt-4o-mini'
   if (preset === 'claude') return 'claude-3-5-haiku-latest'
   return DEFAULT_AI_SETTINGS.model
+}
+
+function readProviderSettings(): Partial<Record<AiPreset, ProviderSettings>> {
+  try {
+    const stored = localStorage.getItem(AI_PROVIDER_SETTINGS_KEY)
+    if (!stored) return {}
+    const value: unknown = JSON.parse(stored)
+    if (!value || typeof value !== 'object') return {}
+
+    return Object.fromEntries(AI_PRESETS.flatMap((preset) => {
+      const candidate = (value as Record<string, unknown>)[preset]
+      if (!candidate || typeof candidate !== 'object') return []
+      const provider = candidate as Record<string, unknown>
+      if (typeof provider.model !== 'string' || typeof provider.apiKey !== 'string') return []
+      return [[preset, { model: provider.model, apiKey: provider.apiKey }]]
+    }))
+  } catch {
+    return {}
+  }
+}
+
+export function loadAiSettingsForPreset(preset: AiPreset): AiSettings {
+  const saved = readProviderSettings()[preset]
+  if (saved) return { preset, ...saved }
+
+  const activeSettings = loadAiSettings()
+  return activeSettings.preset === preset
+    ? activeSettings
+    : { preset, model: defaultModelForPreset(preset), apiKey: '' }
+}
+
+export function saveAiSettings(settings: AiSettings): void {
+  const providers = readProviderSettings()
+  providers[settings.preset] = { model: settings.model, apiKey: settings.apiKey }
+  localStorage.setItem(AI_PROVIDER_SETTINGS_KEY, JSON.stringify(providers))
+  localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings))
+}
+
+export function loadAiModels(preset: AiPreset): string[] {
+  try {
+    const stored = localStorage.getItem(AI_MODELS_KEY)
+    if (!stored) return []
+    const value: unknown = JSON.parse(stored)
+    if (!value || typeof value !== 'object') return []
+    const models = (value as Record<string, unknown>)[preset]
+    return Array.isArray(models) && models.every((model) => typeof model === 'string') ? models : []
+  } catch {
+    return []
+  }
+}
+
+export function saveAiModels(preset: AiPreset, models: string[]): void {
+  let saved: Record<string, unknown> = {}
+  try {
+    const stored = localStorage.getItem(AI_MODELS_KEY)
+    if (stored) {
+      const value: unknown = JSON.parse(stored)
+      if (value && typeof value === 'object') saved = value as Record<string, unknown>
+    }
+  } catch {
+    saved = {}
+  }
+  saved[preset] = models
+  localStorage.setItem(AI_MODELS_KEY, JSON.stringify(saved))
 }
 
 export function loadAiSettings(): AiSettings {
@@ -49,10 +118,11 @@ export function loadAiSettings(): AiSettings {
         : storedValue.preset === 'lm-studio' || (storedValue.preset === 'custom' && typeof storedValue.baseUrl === 'string' && /:1234(?:\/|$)/.test(storedValue.baseUrl))
           ? 'lm-studio'
           : 'ollama'
+    const providerSettings = readProviderSettings()[preset]
     return {
       preset,
-      model: typeof candidate.model === 'string' ? candidate.model : defaultModelForPreset(preset),
-      apiKey: typeof candidate.apiKey === 'string' ? candidate.apiKey : '',
+      model: providerSettings?.model ?? (typeof candidate.model === 'string' ? candidate.model : defaultModelForPreset(preset)),
+      apiKey: providerSettings?.apiKey ?? (typeof candidate.apiKey === 'string' ? candidate.apiKey : ''),
     }
   } catch {
     return { ...DEFAULT_AI_SETTINGS }

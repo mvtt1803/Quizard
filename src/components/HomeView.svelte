@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AI_SETTINGS_KEY, defaultModelForPreset, detectAiModels, extractQuestionsWithAi, loadAiSettings, splitTextIntoChunks, type AiPreset, type AiSettings } from '../lib/aiClient'
+  import { detectAiModels, extractQuestionsWithAi, loadAiModels, loadAiSettings, loadAiSettingsForPreset, saveAiModels, saveAiSettings, splitTextIntoChunks, type AiPreset, type AiSettings } from '../lib/aiClient'
   import { extractDocxText } from '../lib/parser'
   import type { Question, QuizSet } from '../types'
 
@@ -17,34 +17,61 @@
   let shuffleOptions = $state(false)
   let busy = $state(false)
   let error = $state('')
-  let aiSettings = $state<AiSettings>(loadAiSettings())
+  const initialAiSettings = loadAiSettings()
+  const initialAiModels = loadAiModels(initialAiSettings.preset)
+  const hasCachedAiModel = initialAiModels.includes(initialAiSettings.model)
+  let aiSettings = $state<AiSettings>(initialAiSettings)
   let aiProgress = $state('')
   let aiChunkIndex = $state(0)
   let aiChunkCount = $state(0)
-  let aiConnectionStatus = $state<'not-detected' | 'checking' | 'connected'>('not-detected')
-  let aiConnectionMessage = $state('Chưa kiểm tra nhà cung cấp AI.')
-  let availableAiModels = $state<string[]>([])
-  let aiReady = $derived(aiConnectionStatus === 'connected' && availableAiModels.includes(aiSettings.model))
+  let availableAiModels = $state<string[]>(initialAiModels)
+  let aiConnectionStatus = $state<'not-detected' | 'checking' | 'connected' | 'saved'>(
+    hasCachedAiModel ? 'saved' : 'not-detected',
+  )
+  let aiConnectionMessage = $state(hasCachedAiModel
+    ? `Đang dùng danh sách ${initialAiModels.length} model đã lưu. Quizard sẽ kiểm tra kết nối khi gửi yêu cầu.`
+    : 'Chưa kiểm tra nhà cung cấp AI.')
+  let aiReady = $derived(
+    (aiConnectionStatus === 'connected' || aiConnectionStatus === 'saved') &&
+    availableAiModels.includes(aiSettings.model),
+  )
 
   $effect(() => {
     try {
-      localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify($state.snapshot(aiSettings)))
+      saveAiSettings($state.snapshot(aiSettings))
     } catch {
       error = 'Không thể lưu cấu hình AI trong bộ nhớ trình duyệt.'
     }
   })
 
+  function restoreSavedModels(): boolean {
+    availableAiModels = loadAiModels(aiSettings.preset)
+    if (availableAiModels.includes(aiSettings.model)) {
+      aiConnectionStatus = 'saved'
+      aiConnectionMessage = `Đang dùng danh sách ${availableAiModels.length} model đã lưu. Quizard sẽ kiểm tra kết nối khi gửi yêu cầu.`
+      return true
+    } else {
+      aiConnectionStatus = 'not-detected'
+      aiConnectionMessage = availableAiModels.length
+        ? 'Model hiện tại không có trong danh sách đã lưu. Hãy kiểm tra kết nối để cập nhật danh sách.'
+        : 'Chưa kiểm tra nhà cung cấp AI.'
+      return false
+    }
+  }
+
   function choosePreset(preset: AiPreset) {
-    aiSettings = { preset, model: defaultModelForPreset(preset), apiKey: '' }
-    availableAiModels = []
-    aiConnectionStatus = 'not-detected'
-    aiConnectionMessage = 'Chưa kiểm tra nhà cung cấp AI.'
+    aiSettings = loadAiSettingsForPreset(preset)
+    restoreSavedModels()
   }
 
   function markAiSettingsChanged() {
-    availableAiModels = []
-    aiConnectionStatus = 'not-detected'
-    aiConnectionMessage = 'Cấu hình đã thay đổi. Hãy kiểm tra lại kết nối.'
+    if (availableAiModels.includes(aiSettings.model)) {
+      aiConnectionStatus = 'saved'
+      aiConnectionMessage = `Đang dùng danh sách ${availableAiModels.length} model đã lưu. Quizard sẽ kiểm tra kết nối khi gửi yêu cầu.`
+    } else {
+      aiConnectionStatus = 'not-detected'
+      aiConnectionMessage = 'Model chưa có trong danh sách đã lưu. Hãy kiểm tra kết nối để cập nhật danh sách.'
+    }
   }
 
   async function checkAiConnection() {
@@ -55,6 +82,11 @@
       const models = await detectAiModels($state.snapshot(aiSettings))
       availableAiModels = models
       aiConnectionStatus = 'connected'
+      try {
+        saveAiModels(aiSettings.preset, models)
+      } catch {
+        error = 'Đã kết nối nhưng không thể lưu danh sách model trong bộ nhớ trình duyệt.'
+      }
       if (models.length) {
         if (!models.includes(aiSettings.model)) aiSettings.model = models[0]
         aiConnectionMessage = aiSettings.preset === 'gemini'
@@ -74,9 +106,12 @@
               : 'Đã kết nối máy chủ nhưng chưa tìm thấy model. Hãy nạp hoặc tải model trong Ollama/LM Studio trước.'
       }
     } catch (cause) {
-      aiConnectionStatus = 'not-detected'
+      const canUseSavedModels = restoreSavedModels()
       const providerName = aiSettings.preset === 'gemini' ? 'Gemini' : aiSettings.preset === 'openai' ? 'OpenAI' : aiSettings.preset === 'claude' ? 'Claude' : 'máy chủ AI cục bộ'
-      aiConnectionMessage = cause instanceof Error ? `Chưa kết nối được ${providerName}. ${cause.message}` : `Chưa kết nối được ${providerName}.`
+      const failure = cause instanceof Error ? cause.message : 'Lỗi không xác định.'
+      aiConnectionMessage = canUseSavedModels
+        ? `Không kiểm tra được kết nối ${providerName}; vẫn giữ danh sách model đã lưu. ${failure}`
+        : `Chưa kết nối được ${providerName}. ${failure}`
     }
   }
 
@@ -189,7 +224,7 @@
           <strong>{busy ? aiProgress || 'Đang tách đề bằng AI…' : 'Tách tệp bằng AI'}</strong>
           <small>DOCX, PDF hoặc TXT · cần cấu hình và kết nối AI</small>
           {#if !aiReady}
-            <small class="upload-hint">Cấu hình AI và chọn “Kiểm tra kết nối” bên dưới để bắt đầu.</small>
+            <small class="upload-hint">Cấu hình AI và kiểm tra kết nối một lần để tải danh sách model.</small>
           {/if}
         </span>
         <input type="file" accept=".docx,.txt,.pdf,text/plain,application/pdf" onchange={parseFileWithAi} disabled={busy || !aiReady} />
@@ -201,9 +236,9 @@
     </div>
     <div class="ai-connection" role="status" aria-live="polite">
       <div>
-        <strong>{aiConnectionStatus === 'checking' ? 'Đang kiểm tra kết nối…' : aiConnectionStatus === 'connected' ? 'Đã kết nối nhà cung cấp AI' : aiSettings.preset === 'gemini' ? 'Gemini chưa được kết nối' : aiSettings.preset === 'openai' ? 'OpenAI chưa được kết nối' : aiSettings.preset === 'claude' ? 'Claude chưa được kết nối' : 'Chưa phát hiện máy chủ AI cục bộ'}</strong>
+        <strong>{aiConnectionStatus === 'checking' ? 'Đang kiểm tra kết nối…' : aiConnectionStatus === 'connected' ? 'Đã kết nối nhà cung cấp AI' : aiConnectionStatus === 'saved' ? 'Đang dùng cấu hình AI đã lưu' : aiSettings.preset === 'gemini' ? 'Gemini chưa được kết nối' : aiSettings.preset === 'openai' ? 'OpenAI chưa được kết nối' : aiSettings.preset === 'claude' ? 'Claude chưa được kết nối' : 'Chưa phát hiện máy chủ AI cục bộ'}</strong>
         <p>{aiConnectionMessage}</p>
-        {#if aiConnectionStatus !== 'connected'}
+        {#if aiConnectionStatus === 'not-detected'}
           {#if aiSettings.preset === 'gemini'}
             <small>Gemini cần API Key và Internet. Tạo API Key tại <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>. Nội dung đề sẽ được gửi đến Google để xử lý.</small>
           {:else if aiSettings.preset === 'openai'}
@@ -216,7 +251,7 @@
         {/if}
       </div>
       <button class="outline secondary" type="button" onclick={checkAiConnection} disabled={aiConnectionStatus === 'checking'}>
-        {aiConnectionStatus === 'checking' ? 'Đang kiểm tra…' : 'Kiểm tra kết nối'}
+        {aiConnectionStatus === 'checking' ? 'Đang kiểm tra…' : aiConnectionStatus === 'connected' || aiConnectionStatus === 'saved' ? 'Kiểm tra lại kết nối' : 'Kiểm tra kết nối'}
       </button>
     </div>
     <details class="ai-settings">
@@ -232,7 +267,7 @@
           </select>
         </label>
         <label for="ai-model">Model
-          <input id="ai-model" list="available-ai-models" bind:value={aiSettings.model} placeholder="Kiểm tra kết nối để tìm model có sẵn" />
+          <input id="ai-model" list="available-ai-models" bind:value={aiSettings.model} oninput={markAiSettingsChanged} placeholder="Kiểm tra kết nối để tìm model có sẵn" />
           <datalist id="available-ai-models">
             {#each availableAiModels as model (model)}
               <option value={model}></option>

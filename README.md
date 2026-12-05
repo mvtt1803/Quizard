@@ -47,6 +47,7 @@ Trong khu vực AI có năm lựa chọn:
 - **OpenAI** dùng OpenAI API qua Internet, cần API Key tạo từ [OpenAI Platform](https://platform.openai.com/api-keys). Quizard kiểm tra các model tài khoản có thể sử dụng.
 - **Claude (Anthropic)** dùng Anthropic API qua Internet, cần API Key tạo từ [Anthropic Console](https://console.anthropic.com/settings/keys). Quizard kiểm tra các model tài khoản có thể sử dụng.
 
-Chọn model có sẵn, sau đó tách văn bản hoặc tệp `.txt` / `.docx` / `.pdf`. Văn bản dài được xử lý tuần tự thành cụm khoảng 6.000 ký tự rồi mở trong màn hình xem trước. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị.
+Chọn model có sẵn, sau đó tách văn bản hoặc tệp `.txt` / `.docx` / `.pdf`. Lần đầu, bấm **Kiểm tra kết nối** để lấy danh sách model. Cấu hình riêng cho từng nhà cung cấp và danh sách model được lưu trong `localStorage`;
+những lần sau Quizard dùng lại danh sách đã lưu và thử kết nối khi gửi yêu cầu, không bắt kiểm tra trước mỗi lần. Có thể bấm **Kiểm tra lại kết nối** để làm mới danh sách. Văn bản dài được xử lý tuần tự thành cụm khoảng 6.000 ký tự rồi mở trong màn hình xem trước.
 
 **Lưu ý riêng tư:** Ollama và LM Studio xử lý nội dung trên máy bạn. Khi chọn Gemini, OpenAI hoặc Claude, nội dung đề được gửi đến nhà cung cấp tương ứng; không dùng các dịch vụ này cho tài liệu bạn không muốn chia sẻ ra ngoài. Cấu hình và API Key được lưu trong `localStorage` trên thiết bị. Nếu không cấu hình hoặc kết nối AI, các tính năng lõi của Quizard vẫn hoạt động. Kết nối tới Ollama/LM Studio từ trình duyệt có thể cần cho phép truy cập mạng cục bộ trong cấu hình CORS của máy chủ đó.
